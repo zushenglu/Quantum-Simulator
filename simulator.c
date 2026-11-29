@@ -74,6 +74,22 @@ static float complex **tensor_product_parallel(float complex *const *matrix, int
     return product;
 }
 
+static float complex **tensor_product_2_parallel(float complex *const *matrix, int size,
+                                      float complex *const *factor, int factor_size){
+    float complex **product = malloc(factor_size * size * sizeof(*product));
+    
+    for (int row=0; row<factor_size*size;row++){
+        product[row] = malloc(factor_size * size * sizeof(*product[row]));
+    }
+
+    #pragma omp parallel for collapse(2) default(none) shared(factor_size, size, matrix, product, factor)
+    for (int row = 0; row < factor_size * size; row++){
+        for (int col = 0; col < factor_size * size; col++){
+            product[row][col] = matrix[row / factor_size][col / factor_size] * factor[row % factor_size][col % factor_size];
+        }
+    }
+    return product;
+}
 
 // directly calculate TP from an array of gate matrix
 void **tensor_product_direct(int dimension,
@@ -172,6 +188,25 @@ static float complex **build_depth_matrix(int gate_count, Gate *const *gates){
     for (int index = 0; index < gate_count; index++){
         const Gate *gate = gates[index];
         float complex **product = tensor_product_2(matrix, size, gate->mx, gate->dimension);
+        if (size > 1){
+            free_matrix(matrix, size);
+        }
+        matrix = product;
+        size *= gate->dimension;
+    }
+    return matrix;
+}
+
+static float complex **build_depth_matrix_parallel(int gate_count, Gate *const *gates){
+    float complex unit = 1;
+    float complex *unit_row = &unit;
+    float complex **matrix = &unit_row;
+    int size = 1;
+
+    /* The first factor acts on the highest bits of the permuted state. */
+    for (int index = 0; index < gate_count; index++){
+        const Gate *gate = gates[index];
+        float complex **product = tensor_product_2_parallel(matrix, size, gate->mx, gate->dimension);
         if (size > 1){
             free_matrix(matrix, size);
         }
@@ -525,6 +560,124 @@ void simulate2(Circuit* circuit){
         // restore ordering with P^dagger, next_state = P^dagggerU'P|phi> = U|phi>
         float complex *next_state = malloc(size * sizeof(*next_state));
 
+        for (int i = 0; i < size; i++)
+            next_state[i] = next[mapping[i]];
+
+        free(statevector);
+        free(mapping);
+        free(next);
+        free(temp);
+        statevector=next_state;
+    }
+    free(pass_ind);
+    free(gates);
+    free(p_ind);
+    free(cursor);
+    FREE_GATE(identity);
+    ResUnit **result = to_prob(statevector, size);
+    PRINT_RESULT(result, size);
+    FREE_RESULT(result, size);
+    free(statevector);
+}
+
+void simulate2_parallel(Circuit* circuit){
+    /*
+        optimize based on simulate from gate to depth based matrix generation
+        runtime: O(g*2^(2n)) to O(d*2^(2n)) where 
+            g = # of gates
+            n = # of qubits
+            d = circuit depth
+
+        
+        generally, we can replace identity to the gate on corresponding index during the TP
+        for multi-qubite gates, we can swap indexs so multi-qubit gates impacts continuous
+        qubits. (permutation equivalent property, detail refer to Kronecker) The permutation
+        matrix can be further simplized to an index map.
+            > A tp B = P mp (B tp A) mp P_dagger
+    */
+    int qubits = circuit->size;
+    int size = pow(2, qubits);
+    float complex *statevector = calloc(size, sizeof(*statevector));
+    statevector[0] = 1;
+
+    Gate *identity = initI();
+    // float complex (*matrix)[size] = malloc((size_t)size * sizeof(*matrix)); //for direct method
+    const Operation **cursor = malloc(qubits * sizeof(*cursor));
+    for (int i = 0; i < qubits; i++){
+        cursor[i] = circuit->Q[i]->next;
+    }
+
+    int *p_ind = malloc(sizeof(int)*qubits);
+    Gate **gates = malloc(sizeof(*gates)*qubits);
+    int *pass_ind = calloc(qubits, sizeof(int));
+
+    for (int depth = 1; depth <= circuit->depth; depth++){
+
+        // reset pass_ind
+        for (int k=0;k<qubits;k++)
+            pass_ind[k]=0;
+
+        int next_ind = 0;
+        generate_depth_p_mapping_(cursor, circuit, depth, p_ind);
+
+        
+        // extract depth gate vectors
+        for (int i = 0; i < qubits; i++){
+
+            int op_ind = p_ind[i];
+
+            if (pass_ind[op_ind] == 1){
+                continue;
+            }
+
+            const Operation *op = cursor[op_ind];
+            // float complex **matrix;
+            if (op == NULL || op->depth != depth){
+                pass_ind[op_ind] = 1;
+                gates[next_ind++] = identity;
+                continue;
+            }
+
+            if (op->impacted_qbts_num == 1){
+                pass_ind[op_ind] = 1;
+                gates[next_ind++] = op->gate;
+                cursor[op_ind] = op->next;
+                continue;
+            }
+
+            if (op->impacted_qbts_num > 1){
+                // matrix = build_controlled_matrix(op, qubits, size, identity->mx);
+                gates[next_ind++] = op->gate;
+                for (int j = 0; j < op->impacted_qbts_num; j++){
+                    int index = op->impacted_qbts[j];
+                    cursor[index] = cursor[index]->next;
+                    pass_ind[index]=1;
+                }
+            }
+        }        
+
+        // tensor_product_direct(size, matrix, gates, next_ind); // perform direct tp, now we have U'
+        float complex **matrix = build_depth_matrix_parallel(next_ind, gates);
+
+        // create maping based off p
+        int *mapping = malloc(size * sizeof(int));
+        for (int i = 0; i < size; i++)
+            mapping[i] = permute_index(i, p_ind, qubits);
+        
+        // Reorder statevector, temp = P|phi>
+        float complex *temp = malloc(size * sizeof(*temp));
+
+        for (int i = 0; i < size; i++)
+            temp[mapping[i]] = statevector[i];
+
+        // apply U', next = U'P|phi>
+        float complex *next = MX_MAP_parallel(temp, size, matrix, size);
+        free_matrix(matrix, size);
+
+        // restore ordering with P^dagger, next_state = P^dagggerU'P|phi> = U|phi>
+        float complex *next_state = malloc(size * sizeof(*next_state));
+        
+        
         for (int i = 0; i < size; i++)
             next_state[i] = next[mapping[i]];
 

@@ -12,5 +12,6 @@ float complex* MX_MAP2(float complex * vector, int vec_dim, int dimension, float
 void simulate(struct struct_circuit *circuit);
 void simulate_parallel(struct struct_circuit *circuit);
 void simulate2(struct struct_circuit *circuit);
+void simulate2_parallel(struct struct_circuit *circuit);
 
 #endif

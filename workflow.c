@@ -53,6 +53,7 @@ static const struct {
     {"Dense simulator", simulate},
     {"Dense simulator 2 (per layer)", simulate2},
     {"Dense simulator (parallel)",    simulate_parallel},
+    {"Dense simulator 2 (per layer parallel)",    simulate2_parallel},
 };
 
 size_t workflow_count(void){
