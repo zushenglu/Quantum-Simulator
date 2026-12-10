@@ -57,8 +57,6 @@ Press `r` to choose **Dense simulator** (one gate at a time), **Dense simulator 
 
 Run the editing and workflow regression tests with `make test`.
 
-## Demo
-
 <video src="docs/src/quick-demo-2026-12-10 at 6.46.17 PM.mov" controls width="800"></video>
 
 ## Project status and limitations
