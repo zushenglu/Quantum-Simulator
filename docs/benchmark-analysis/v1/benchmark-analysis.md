@@ -5,7 +5,7 @@ The three reports analyze 40-gate circuits on 14, 15 and 16 qubits. Each include
 | Experiment | Implementations | Measurements |
 |---|---|---|
 | [Strong scaling of algorithm 0](strong-algo0.md) | Per-gate serial index 0 and OpenMP index 2 | 27 elapsed times, speedup, efficiency and Amdahl estimates |
-| [Strong scaling of algorithm 1](strong-algo1.md) | Per-depth serial index 1 and OpenMP index 3 | 27 elapsed times, speedup, efficiency, Amdahl estimates and a [gate-versus-depth comparison](strong-algo1.md#gate-versus-depth-at-matched-thread-counts) |
+| [Strong scaling of algorithm 1](strong-algo1.md) | Per-depth serial index 1 and OpenMP index 3 | 27 elapsed times, speedup, efficiency, Amdahl estimates and a [per-gate and per-layer comparison](strong-algo1.md#one-matrix-per-gate-or-per-layer) |
 | [Direct versus recursive tensor construction](tensor-builders.md) | Serial index 1 with each builder | Six paired-by-size measurements of whole-simulator runtime |
 
 ## Hardware

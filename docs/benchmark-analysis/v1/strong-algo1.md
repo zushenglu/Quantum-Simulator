@@ -100,15 +100,19 @@ For 16 qubits, $S_{40}=254.212/15.336=16.58$ and $E_{40}=100(16.58)/40=41.4\%$. 
 
 At 16 qubits the endpoint model predicts 10.37× at 16 threads, while the measurement gives 13.73×. At two and four threads the measured speedups of 2.69× and 4.75× even exceed the thread counts. A fixed serial fraction between zero and one cannot reproduce these points. The baseline runs a distinct serial implementation, and the dataset contains one timing per setting. Isolating the cause would require repeated runs plus index 3 at one thread.
 
-### Gate versus depth at matched thread counts
+### One matrix per gate or per layer
 
-The 40 gates occupy 9, 6 and 5 depths as size increases. Wire indices wrap modulo the circuit size, so the smaller circuits reuse wires sooner. The gate-based algorithm applies 40 dense matrices in every case. The depth-based algorithm applies one per depth and embeds a CNOT as a single local factor. This explains why the advantage grows with circuit size in this workload. Each gain below is gate time divided by depth time. [`build_large_circuit`](../../../test_circuit.c) · [`Add_OP`](../../../circuit.c) · [`Add_OPM`](../../../circuit.c) · [Per-gate measurements](strong-algo0.md#conclusions)
+In each row, both simulators run the same 40-gate circuit. Circuit depth is the number of layers. Gates in the same layer act on different qubits, so the per-layer simulator can combine them into a single matrix. For example, both simulators see the same 5 layers at 16 qubits. The per-gate simulator updates the state vector 40 times, once per gate. The per-layer simulator updates it 5 times, once per layer. [Circuit generator](../../../test_circuit.c#L4) · [Per-gate simulator](../../../simulator.c#L310) · [Per-layer simulator](../../../simulator.c#L542)
 
-| Qubits | Depths | Gate 1T (s) | Depth 1T (s) | Gain | Gate 40T (s) | Depth 40T (s) | Gain |
+Each speedup divides the per-gate runtime by the per-layer runtime at the same thread count. For example, at 16 qubits and 40 threads, the per-layer run took 15.336 s and the per-gate run took 151.844 s, a 9.90× speedup. These are total runtimes, including differences in how the two simulators build their matrices. [Per-gate measurements](strong-algo0.md#conclusions)
+
+| Qubits | Circuit layers | Per gate, serial (s) | Per layer, serial (s) | Serial speedup | Per gate, 40 threads (s) | Per layer, 40 threads (s) | 40-thread speedup |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 14 | 9 | 141.861 | 30.866 | 4.60× | 19.458 | 3.388 | 5.74× |
 | 15 | 6 | 567.157 | 81.840 | 6.93× | 70.323 | 8.046 | 8.74× |
 | 16 | 5 | 2264.001 | 254.212 | 8.91× | 151.844 | 15.336 | 9.90× |
+
+The smaller circuits reuse some qubits sooner because wire indices wrap at the qubit count. This spreads the same 40 gates across more layers. Both qubit count and layer count change across rows, so the table measures how the two implementations compare on each circuit. [Circuit generator](../../../test_circuit.c#L4) · [Gate scheduling](../../../circuit.c#L174)
 
 ## References
 
